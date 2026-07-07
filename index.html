@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>プロジェクト バーンダウン チャート</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  #chartCanvas { display: block; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<div class="max-w-4xl mx-auto px-4 py-6">
+  <div class="flex items-center justify-between mb-6 flex-wrap gap-2">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">📉 バーンダウン チャート</h1>
+      <p class="text-gray-500 text-sm mt-1">スプリントの進捗をリアルタイムで可視化</p>
+    </div>
+    <div class="flex gap-2 flex-wrap">
+      <button onclick="showPanel('sprint')" id="btnSprint" class="px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white">スプリント管理</button>
+      <button onclick="exportPNG()" class="px-4 py-2 rounded-lg text-sm font-medium bg-gray-200 text-gray-700 hover:bg-gray-300">PNG出力</button>
+    </div>
+  </div>
+
+  <!-- Sprint selector -->
+  <div class="flex items-center gap-3 mb-4 flex-wrap">
+    <label class="text-sm font-medium text-gray-700">スプリント:</label>
+    <select id="sprintSelect" onchange="loadSprint()" class="border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none flex-1 max-w-64">
+      <option value="">スプリントを選択…</option>
+    </select>
+    <button onclick="newSprint()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700">+ 新規</button>
+    <button onclick="deleteSprint()" class="bg-red-500 text-white px-3 py-2 rounded-lg text-sm hover:bg-red-600">🗑</button>
+  </div>
+
+  <!-- Sprint setup panel -->
+  <div id="panel-sprint" class="bg-white rounded-xl shadow-sm border p-5 mb-5">
+    <h2 class="font-semibold text-gray-700 mb-4">スプリント設定</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">スプリント名</label>
+        <input id="sprintName" type="text" placeholder="Sprint 1" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">初期ストーリーポイント</label>
+        <input id="totalPoints" type="number" value="100" min="1" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">開始日</label>
+        <input id="startDate" type="date" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">終了日</label>
+        <input id="endDate" type="date" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none">
+      </div>
+    </div>
+    <button onclick="saveSprint()" class="bg-blue-600 text-white px-5 py-2 rounded-lg text-sm hover:bg-blue-700 font-medium">設定を保存</button>
+  </div>
+
+  <!-- Daily input -->
+  <div id="daily-input" class="hidden bg-white rounded-xl shadow-sm border p-5 mb-5">
+    <h2 class="font-semibold text-gray-700 mb-3">本日の進捗を入力</h2>
+    <div class="flex gap-3 items-end flex-wrap">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">日付</label>
+        <input id="logDate" type="date" class="border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">完了したポイント数</label>
+        <input id="logPoints" type="number" min="0" placeholder="例: 12" class="w-32 border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none">
+      </div>
+      <div class="flex-1 min-w-40">
+        <label class="block text-sm font-medium text-gray-700 mb-1">メモ（任意）</label>
+        <input id="logNote" type="text" placeholder="デプロイ完了など" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 outline-none">
+      </div>
+      <button onclick="addLog()" class="bg-emerald-600 text-white px-5 py-2 rounded-lg text-sm hover:bg-emerald-700 font-medium">記録</button>
+    </div>
+  </div>
+
+  <!-- KPIs -->
+  <div id="kpis" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+    <div class="bg-white rounded-xl border p-4 text-center">
+      <div class="text-2xl font-bold text-blue-600" id="kpiRemain">-</div>
+      <div class="text-xs text-gray-500">残ポイント</div>
+    </div>
+    <div class="bg-white rounded-xl border p-4 text-center">
+      <div class="text-2xl font-bold text-gray-700" id="kpiDaysLeft">-</div>
+      <div class="text-xs text-gray-500">残り日数</div>
+    </div>
+    <div class="bg-white rounded-xl border p-4 text-center">
+      <div class="text-2xl font-bold text-violet-600" id="kpiVelocity">-</div>
+      <div class="text-xs text-gray-500">平均速度 (pt/日)</div>
+    </div>
+    <div id="kpiStatusCard" class="bg-white rounded-xl border p-4 text-center">
+      <div class="text-2xl font-bold" id="kpiStatus">-</div>
+      <div class="text-xs text-gray-500">ステータス</div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div id="chart-section" class="hidden bg-white rounded-xl shadow-sm border p-5 mb-5">
+    <canvas id="chartCanvas" height="300"></canvas>
+  </div>
+
+  <!-- Log table -->
+  <div id="log-section" class="hidden bg-white rounded-xl shadow-sm border p-4">
+    <h3 class="text-sm font-semibold text-gray-600 mb-3">進捗ログ</h3>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead><tr class="text-left text-xs text-gray-400 border-b">
+          <th class="py-2 pr-4">日付</th><th class="py-2 pr-4">完了Pt</th><th class="py-2 pr-4">累計完了</th><th class="py-2 pr-4">残Pt</th><th class="py-2">メモ</th><th></th>
+        </tr></thead>
+        <tbody id="logTable"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const STORE = 'burndown_sprints';
+
+function loadAllSprints() { return JSON.parse(localStorage.getItem(STORE) || '{}'); }
+function saveAllSprints(d) { localStorage.setItem(STORE, JSON.stringify(d)); }
+
+let currentSprintId = null;
+
+function populateSelect() {
+  const all = loadAllSprints();
+  const sel = document.getElementById('sprintSelect');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">スプリントを選択…</option>' +
+    Object.entries(all).map(([id,sp]) => `<option value="${id}" ${id===prev?'selected':''}>${sp.name}</option>`).join('');
+}
+
+function newSprint() {
+  const today = new Date();
+  const end = new Date(today);
+  end.setDate(end.getDate() + 13);
+  document.getElementById('sprintName').value = 'Sprint ' + (Object.keys(loadAllSprints()).length + 1);
+  document.getElementById('totalPoints').value = 100;
+  document.getElementById('startDate').value = fmtDate(today);
+  document.getElementById('endDate').value = fmtDate(end);
+  currentSprintId = null;
+  document.getElementById('panel-sprint').classList.remove('hidden');
+}
+
+function saveSprint() {
+  const name = document.getElementById('sprintName').value.trim() || 'Sprint';
+  const total = parseInt(document.getElementById('totalPoints').value) || 100;
+  const start = document.getElementById('startDate').value;
+  const end = document.getElementById('endDate').value;
+  if (!start || !end || start >= end) { alert('開始日・終了日を正しく設定してください'); return; }
+
+  const all = loadAllSprints();
+  const id = currentSprintId || ('sp_' + Date.now());
+  all[id] = all[id] || {};
+  all[id].name = name;
+  all[id].total = total;
+  all[id].start = start;
+  all[id].end = end;
+  all[id].logs = all[id].logs || [];
+  saveAllSprints(all);
+  currentSprintId = id;
+  populateSelect();
+  document.getElementById('sprintSelect').value = id;
+  loadSprint();
+}
+
+function loadSprint() {
+  currentSprintId = document.getElementById('sprintSelect').value;
+  if (!currentSprintId) return;
+  const all = loadAllSprints();
+  const sp = all[currentSprintId];
+  if (!sp) return;
+
+  document.getElementById('sprintName').value = sp.name;
+  document.getElementById('totalPoints').value = sp.total;
+  document.getElementById('startDate').value = sp.start;
+  document.getElementById('endDate').value = sp.end;
+
+  const todayStr = fmtDate(new Date());
+  document.getElementById('logDate').value = todayStr;
+  document.getElementById('daily-input').classList.remove('hidden');
+  document.getElementById('kpis').classList.remove('hidden');
+  document.getElementById('chart-section').classList.remove('hidden');
+  document.getElementById('log-section').classList.remove('hidden');
+
+  updateKPIs(sp);
+  drawChart(sp);
+  renderLogTable(sp);
+}
+
+function addLog() {
+  if (!currentSprintId) { alert('スプリントを選択してください'); return; }
+  const date = document.getElementById('logDate').value;
+  const pts = parseInt(document.getElementById('logPoints').value);
+  const note = document.getElementById('logNote').value.trim();
+  if (!date || isNaN(pts) || pts < 0) { alert('日付と完了ポイント数を入力してください'); return; }
+
+  const all = loadAllSprints();
+  const sp = all[currentSprintId];
+  const existing = sp.logs.findIndex(l => l.date === date);
+  if (existing >= 0) sp.logs[existing] = {date, pts, note};
+  else sp.logs.push({date, pts, note});
+  sp.logs.sort((a,b) => a.date.localeCompare(b.date));
+  saveAllSprints(all);
+  document.getElementById('logPoints').value = '';
+  document.getElementById('logNote').value = '';
+  updateKPIs(sp);
+  drawChart(sp);
+  renderLogTable(sp);
+}
+
+function deleteLog(date) {
+  if (!currentSprintId) return;
+  const all = loadAllSprints();
+  const sp = all[currentSprintId];
+  sp.logs = sp.logs.filter(l => l.date !== date);
+  saveAllSprints(all);
+  updateKPIs(sp);
+  drawChart(sp);
+  renderLogTable(sp);
+}
+
+function deleteSprint() {
+  if (!currentSprintId) return;
+  if (!confirm('このスプリントを削除しますか？')) return;
+  const all = loadAllSprints();
+  delete all[currentSprintId];
+  saveAllSprints(all);
+  currentSprintId = null;
+  populateSelect();
+  document.getElementById('daily-input').classList.add('hidden');
+  document.getElementById('kpis').classList.add('hidden');
+  document.getElementById('chart-section').classList.add('hidden');
+  document.getElementById('log-section').classList.add('hidden');
+}
+
+function updateKPIs(sp) {
+  const totalCompleted = sp.logs.reduce((s,l) => s + l.pts, 0);
+  const remaining = Math.max(0, sp.total - totalCompleted);
+  const today = new Date();
+  const end = new Date(sp.end);
+  const daysLeft = Math.max(0, Math.ceil((end - today) / 86400000));
+  const totalDays = Math.ceil((new Date(sp.end) - new Date(sp.start)) / 86400000);
+  const daysElapsed = Math.max(1, totalDays - daysLeft);
+  const velocity = sp.logs.length > 0 ? Math.round(totalCompleted / daysElapsed * 10) / 10 : 0;
+  const projected = velocity > 0 ? remaining / velocity : Infinity;
+
+  document.getElementById('kpiRemain').textContent = remaining;
+  document.getElementById('kpiDaysLeft').textContent = daysLeft;
+  document.getElementById('kpiVelocity').textContent = velocity;
+
+  let status, statusClass;
+  if (remaining === 0) { status = '🎉 完了'; statusClass = 'text-green-600'; }
+  else if (velocity > 0 && projected <= daysLeft) { status = '✅ 順調'; statusClass = 'text-green-600'; }
+  else if (velocity > 0 && projected <= daysLeft * 1.3) { status = '⚠️ 注意'; statusClass = 'text-amber-600'; }
+  else { status = '🔴 遅延'; statusClass = 'text-red-600'; }
+  document.getElementById('kpiStatus').textContent = status;
+  document.getElementById('kpiStatus').className = 'text-2xl font-bold ' + statusClass;
+}
+
+function drawChart(sp) {
+  const canvas = document.getElementById('chartCanvas');
+  const W = canvas.parentElement.clientWidth - 40;
+  canvas.width = W;
+  const H = 300;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  const PAD = { t: 20, r: 20, b: 40, l: 55 };
+  const cW = W - PAD.l - PAD.r;
+  const cH = H - PAD.t - PAD.b;
+
+  const start = new Date(sp.start);
+  const end = new Date(sp.end);
+  const totalDays = Math.ceil((end - start) / 86400000);
+  const totalPts = sp.total;
+
+  // Grid
+  ctx.strokeStyle = '#e5e7eb';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 5; i++) {
+    const y = PAD.t + (cH / 5) * i;
+    ctx.beginPath(); ctx.moveTo(PAD.l, y); ctx.lineTo(PAD.l + cW, y); ctx.stroke();
+    const val = Math.round(totalPts - (totalPts / 5) * i);
+    ctx.fillStyle = '#9ca3af'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(val, PAD.l - 6, y + 4);
+  }
+
+  function xOf(dayIdx) { return PAD.l + (dayIdx / totalDays) * cW; }
+  function yOf(pts) { return PAD.t + (1 - pts / totalPts) * cH; }
+
+  // X axis labels
+  ctx.fillStyle = '#9ca3af'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+  for (let i = 0; i <= totalDays; i += Math.max(1, Math.floor(totalDays / 6))) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    ctx.fillText(`${d.getMonth()+1}/${d.getDate()}`, xOf(i), H - PAD.b + 15);
+  }
+
+  // Ideal line
+  ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(xOf(0), yOf(totalPts)); ctx.lineTo(xOf(totalDays), yOf(0)); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Actual line
+  if (sp.logs.length > 0) {
+    const points = [];
+    let cumPts = 0;
+    // Day 0
+    points.push({ day: 0, rem: totalPts });
+    sp.logs.forEach(log => {
+      const day = Math.round((new Date(log.date) - start) / 86400000);
+      cumPts += log.pts;
+      points.push({ day, rem: Math.max(0, totalPts - cumPts) });
+    });
+    // Today
+    const todayDay = Math.min(totalDays, Math.round((new Date() - start) / 86400000));
+    if (todayDay > (points[points.length-1]?.day || 0)) {
+      points.push({ day: todayDay, rem: points[points.length-1].rem });
+    }
+
+    ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      const x = xOf(p.day), y = yOf(p.rem);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Dots
+    points.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(xOf(p.day), yOf(p.rem), 4, 0, Math.PI*2);
+      ctx.fillStyle = '#3b82f6'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    });
+  }
+
+  // Legend
+  ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+  ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.setLineDash([4,3]);
+  ctx.beginPath(); ctx.moveTo(PAD.l, H - 8); ctx.lineTo(PAD.l + 20, H - 8); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ef4444'; ctx.fillText('理想バーンダウン', PAD.l + 24, H - 5);
+  ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(PAD.l + 140, H - 8); ctx.lineTo(PAD.l + 160, H - 8); ctx.stroke();
+  ctx.fillStyle = '#3b82f6'; ctx.fillText('実績', PAD.l + 164, H - 5);
+}
+
+function renderLogTable(sp) {
+  let cumPts = 0;
+  document.getElementById('logTable').innerHTML = [...sp.logs].map(log => {
+    cumPts += log.pts;
+    const rem = Math.max(0, sp.total - cumPts);
+    return `<tr class="border-b border-gray-50 hover:bg-gray-50">
+      <td class="py-2 pr-4 text-xs text-gray-500">${log.date}</td>
+      <td class="py-2 pr-4 font-mono text-sm">${log.pts}</td>
+      <td class="py-2 pr-4 font-mono text-sm text-green-600">${cumPts}</td>
+      <td class="py-2 pr-4 font-mono text-sm text-blue-600">${rem}</td>
+      <td class="py-2 pr-4 text-xs text-gray-500">${log.note || ''}</td>
+      <td class="py-2"><button onclick="deleteLog('${log.date}')" class="text-xs text-gray-300 hover:text-red-400">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function fmtDate(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+function exportPNG() {
+  const canvas = document.getElementById('chartCanvas');
+  const link = document.createElement('a');
+  link.download = 'burndown.png';
+  link.href = canvas.toDataURL();
+  link.click();
+}
+
+function showPanel(name) { /* Toggle sprint panel */ }
+
+// Init
+populateSelect();
+const todayStr = fmtDate(new Date());
+document.getElementById('logDate').value = todayStr;
+
+// Set default dates for new sprint form
+const today2 = new Date();
+const defEnd = new Date(today2); defEnd.setDate(defEnd.getDate() + 13);
+document.getElementById('startDate').value = fmtDate(today2);
+document.getElementById('endDate').value = fmtDate(defEnd);
+
+// Auto-load first sprint
+const firstId = Object.keys(loadAllSprints())[0];
+if (firstId) {
+  document.getElementById('sprintSelect').value = firstId;
+  loadSprint();
+}
+
+window.addEventListener('resize', () => {
+  if (currentSprintId) {
+    const all = loadAllSprints();
+    drawChart(all[currentSprintId]);
+  }
+});
+</script>
+</body>
+</html>
